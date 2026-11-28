@@ -36,7 +36,24 @@ export function DetailModal({ item, onClose }: { item: SearchResultItem | null; 
   // 打开时把焦点移入弹窗、Tab 圈闭在弹窗内、关闭后归还焦点
   useFocusTrap(Boolean(item), panelRef);
 
-  useEffect(() => setPosterFailed(false), [item?.pic, store.imageProxyMode, store.customImageProxy]);
+  // 封面或代理设置变化时重置失败态（渲染期对比上次值，避免 effect 内同步 setState）
+  const [prevPosterKey, setPrevPosterKey] = useState({
+    pic: item?.pic,
+    proxy: store.imageProxyMode,
+    custom: store.customImageProxy,
+  });
+  if (
+    prevPosterKey.pic !== item?.pic ||
+    prevPosterKey.proxy !== store.imageProxyMode ||
+    prevPosterKey.custom !== store.customImageProxy
+  ) {
+    setPrevPosterKey({
+      pic: item?.pic,
+      proxy: store.imageProxyMode,
+      custom: store.customImageProxy,
+    });
+    setPosterFailed(false);
+  }
 
   // 弹窗打开期间锁定背景滚动
   useEffect(() => {
@@ -48,22 +65,29 @@ export function DetailModal({ item, onClose }: { item: SearchResultItem | null; 
     };
   }, [item]);
 
-  useEffect(() => {
-    if (!item) {
+  // 渲染期解析源配置：失效时在渲染期就给出错误，不再依赖 effect 内同步 setState
+  const source = item
+    ? resolveSource(store, item.sourceKey, {
+        url: item.sourceUrl,
+        name: item.sourceName,
+      })
+    : null;
+
+  // item 变化时重置取数状态（渲染期对比上次值；关闭时清空详情）
+  const [prevItem, setPrevItem] = useState<SearchResultItem | null>(null);
+  if (prevItem !== item) {
+    setPrevItem(item);
+    if (item) {
+      setLoading(true);
+      setError(source ? '' : '点播源配置不存在（可能已被删除），请在设置中重新添加');
+    } else {
       setDetail(null);
       setError('');
-      return;
     }
-    const source = resolveSource(store, item.sourceKey, {
-      url: item.sourceUrl,
-      name: item.sourceName,
-    });
-    if (!source) {
-      setError('点播源配置不存在（可能已被删除），请在设置中重新添加');
-      return;
-    }
-    setLoading(true);
-    setError('');
+  }
+
+  useEffect(() => {
+    if (!item || !source) return;
     abortRef.current?.abort();
     const controller = new AbortController();
     abortRef.current = controller;
@@ -76,6 +100,7 @@ export function DetailModal({ item, onClose }: { item: SearchResultItem | null; 
       })
       .finally(() => setLoading(false));
     return () => controller.abort();
+    // store 变化不重新取数：详情以打开 item 时的源配置为准
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [item]);
 

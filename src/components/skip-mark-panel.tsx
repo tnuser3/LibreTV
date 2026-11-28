@@ -106,7 +106,10 @@ export function SkipMarkPanel({
 
   // 当前进度：抽屉打开时每秒刷新一次；用 ref 拿最新的取数函数，避免每秒重置定时器
   const clockFnRef = useRef(getPlayerClock);
-  clockFnRef.current = getPlayerClock;
+  // ref 只在提交后的 effect 中写（渲染期写 ref 会被 react-hooks/refs 拦下）
+  useEffect(() => {
+    clockFnRef.current = getPlayerClock;
+  });
   const [clock, setClock] = useState({ current: 0, duration: 0, paused: true });
   useEffect(() => {
     if (!open) return;
@@ -372,7 +375,7 @@ export function SkipMarkPanel({
                   <span className="flex min-w-0 items-center gap-1.5 text-xs">
                     <span
                       aria-hidden
-                      className="inline-block h-2 w-2 shrink-0 rounded-sm"
+                      className="inline-block h-2 w-2 shrink-0 rounded-xs"
                       style={{ backgroundColor: SEGMENT_COLORS[seg.type] }}
                     />
                     <span className="text-muted">[{label}]</span>
@@ -445,7 +448,7 @@ export function SkipMarkPanel({
           <span key={t} className="inline-flex items-center gap-1">
             <span
               aria-hidden
-              className="inline-block h-2 w-2 rounded-sm"
+              className="inline-block h-2 w-2 rounded-xs"
               style={{ backgroundColor: SEGMENT_COLORS[t] }}
             />
             {SEGMENT_LABELS[t]}

@@ -44,19 +44,16 @@ function DoubanView({ onPick }: { onPick: (title: string) => void }) {
   const [tag, setTag] = useState(first?.tag ?? '热门');
   const loadMoreRef = useRef<HTMLDivElement>(null);
 
-  // 设置里增删/重排栏目后，保证当前选中项仍然有效（失效则回到第一个）
-  useEffect(() => {
-    if (!custom) {
-      if (activeId !== null) setActiveId(null);
-      return;
-    }
-    if (!categories.some((c) => c.id === activeId)) {
-      const next = categories[0];
-      setActiveId(next.id);
-      setType(next.type);
-      setTag(next.tag);
-    }
-  }, [custom, categories, activeId]);
+  // 设置里增删/重排栏目后，保证当前选中项仍然有效（失效则回到第一个）。
+  // 渲染期派生校正（条件自收敛），避免 effect 内同步 setState 的级联渲染
+  if (!custom) {
+    if (activeId !== null) setActiveId(null);
+  } else if (!categories.some((c) => c.id === activeId)) {
+    const next = categories[0];
+    setActiveId(next.id);
+    setType(next.type);
+    setTag(next.tag);
+  }
 
   const query = useInfiniteQuery({
     queryKey: ['douban-scroll', type, tag, RECOMMEND_PAGE_SIZE],

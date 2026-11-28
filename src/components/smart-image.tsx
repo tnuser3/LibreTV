@@ -33,8 +33,16 @@ export function SmartImage({
   const candidates = buildImageCandidates(url, mode, customProxy);
   const [idx, setIdx] = useState(0);
 
-  // 地址或加载方式变化时重置降级进度
-  useEffect(() => setIdx(0), [url, mode, customProxy]);
+  // 地址或加载方式变化时重置降级进度（渲染期对比上次值，避免 effect 内同步 setState）
+  const [prevSource, setPrevSource] = useState({ url, mode, customProxy });
+  if (
+    prevSource.url !== url ||
+    prevSource.mode !== mode ||
+    prevSource.customProxy !== customProxy
+  ) {
+    setPrevSource({ url, mode, customProxy });
+    setIdx(0);
+  }
   useEffect(() => {
     if (idx >= candidates.length) onExhausted?.();
     // 候选数组随 url/mode 变化，length 是充分的稳定信号

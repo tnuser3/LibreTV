@@ -58,8 +58,9 @@ function LiveContent() {
   const filteredRef = useRef<LiveChannelItem[]>([]);
   /** 当前频道镜像：selectChannel 内读取最近一次播放的频道，用于记录"上一个频道" */
   const currentChannelRef = useRef<LiveChannelItem | undefined>(undefined);
-  /** 上一个频道：退格键/按钮一键切回（电视遥控器 back 键习惯） */
-  const lastChannelRef = useRef<LiveChannelItem | null>(null);
+  /** 上一个频道：退格键/按钮一键切回（电视遥控器 back 键习惯）。
+   * 用 state 而非 ref：渲染期要按「有无上一个频道」显示按钮态（ref 变化不触发重渲染） */
+  const [lastChannel, setLastChannel] = useState<LiveChannelItem | null>(null);
 
   // 仅聚合已启用的直播源（设置 → 直播源中的勾选状态）
   const sources = useMemo(() => {
@@ -115,9 +116,13 @@ function LiveContent() {
     } as LiveChannelItem;
   }, [channels, currentUrl, searchParams]);
 
-  useEffect(() => {
+  // 换台重置台标失败态：渲染期对比上次值（React 推荐的 props 变化调整模式），
+  // 避免 effect 内同步 setState 的级联渲染
+  const [prevChannelUrl, setPrevChannelUrl] = useState(currentChannel?.url);
+  if (prevChannelUrl !== currentChannel?.url) {
+    setPrevChannelUrl(currentChannel?.url);
     setLogoFailed(false);
-  }, [currentChannel?.url]);
+  }
   useEffect(() => {
     currentChannelRef.current = currentChannel;
   }, [currentChannel]);
@@ -125,7 +130,7 @@ function LiveContent() {
   const selectChannel = useCallback(
     (c: LiveChannelItem) => {
       const cur = currentChannelRef.current;
-      if (cur && cur.url !== c.url) lastChannelRef.current = cur;
+      if (cur && cur.url !== c.url) setLastChannel(cur);
       const sp = new URLSearchParams({ url: c.url, name: c.name });
       if (c.group) sp.set('group', c.group);
       if (c.tvgId) sp.set('tvgId', c.tvgId);
@@ -167,11 +172,10 @@ function LiveContent() {
 
   /** 切回上一个频道（Backspace / 信息条按钮） */
   const backToPrevChannel = useCallback(() => {
-    const prev = lastChannelRef.current;
-    if (!prev) return;
-    lastChannelRef.current = null;
-    selectChannel(prev);
-  }, [selectChannel]);
+    if (!lastChannel) return;
+    setLastChannel(null);
+    selectChannel(lastChannel);
+  }, [lastChannel, selectChannel]);
 
   // 全局键盘：↑↓ 直接切台，Backspace 切回上一个频道。
   // 输入框/列表光标导航场景让位（列表聚焦时由列表内 ↑↓ 管理光标）
@@ -287,12 +291,12 @@ function LiveContent() {
                   <button
                     className={cn(
                       'rounded-md p-2 transition-colors',
-                      lastChannelRef.current
+                      lastChannel
                         ? 'text-muted hover:text-accent hover:bg-hover'
                         : 'text-faint/40 cursor-default'
                     )}
                     aria-label="上一个频道"
-                    title={lastChannelRef.current ? `上一个频道：${lastChannelRef.current.name}（Backspace）` : '暂无上一个频道'}
+                    title={lastChannel ? `上一个频道：${lastChannel.name}（Backspace）` : '暂无上一个频道'}
                     onClick={backToPrevChannel}
                   >
                     <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">

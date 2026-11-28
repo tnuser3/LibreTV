@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import { ThemeToggle } from './theme';
 import { SourceManagerDrawer } from './source-manager';
@@ -21,7 +21,8 @@ export function Header({ showSearch = false }: { showSearch?: boolean }) {
   const [menuOpen, setMenuOpen] = useState(false);
   const [query, setQuery] = useState('');
   // 与首页搜索框共用同一套「最近搜索」下拉逻辑
-  const searchHistory = useSearchHistory(query);
+  const searchHistoryContainerRef = useRef<HTMLDivElement>(null);
+  const searchHistory = useSearchHistory(query, searchHistoryContainerRef);
 
   const closeMenu = () => setMenuOpen(false);
 
@@ -57,7 +58,7 @@ export function Header({ showSearch = false }: { showSearch?: boolean }) {
                 submitSearch(query);
               }}
             >
-              <div ref={searchHistory.containerRef} className="relative">
+              <div ref={searchHistoryContainerRef} className="relative">
                 <input
                   className={cn(
                     'input w-full h-9',

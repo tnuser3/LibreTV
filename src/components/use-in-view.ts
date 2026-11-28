@@ -22,6 +22,7 @@ export function useInView<T extends HTMLElement>(enabled = true, delayMs = 500) 
     if (!el) return;
 
     if (typeof IntersectionObserver === 'undefined') {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- 老环境兜底：无 IntersectionObserver 时挂载后直接视为可见，避免内容永久隐藏；一次性判定、无级联风险
       setInView(true);
       return;
     }

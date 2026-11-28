@@ -1,6 +1,9 @@
-@tailwind base;
-@tailwind components;
-@tailwind utilities;
+@import "tailwindcss";
+@config "../../tailwind.config.ts";
+
+/* 类式暗色模式（tailwind.config.ts 的 darkMode: 'class'）：v4 默认改为 prefers-color-scheme，
+   需显式覆盖 dark 变体为 .dark 类选择器 */
+@custom-variant dark (&:where(.dark, .dark *));
 
 /*
  * 语义化配色（RGB 三元组，供 Tailwind 以 <alpha-value> 注入透明度）：
@@ -85,16 +88,25 @@ body {
   .card {
     @apply bg-card border border-line rounded-lg overflow-hidden transition-all duration-200;
   }
+  /* v4 迁移：@apply 仅支持工具类，不能再引用自定义组件类 .btn。
+     基础工具类改为在派生类中显式展开；全部保留在 components 层，
+     维持 v3 的层叠顺序（.btn-* 与 .btn 的覆盖关系不变）。 */
   .btn {
     @apply inline-flex items-center justify-center gap-1.5 rounded-md px-3 py-1.5 text-sm transition-colors disabled:opacity-40 disabled:cursor-not-allowed;
     /* 统一焦点环：键盘用户可见，与 .input 同一规格 */
     @apply focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40;
   }
   .btn-primary {
-    @apply btn bg-accent text-on-accent hover:bg-accent-hover;
+    @apply inline-flex items-center justify-center gap-1.5 rounded-md px-3 py-1.5 text-sm transition-colors disabled:opacity-40 disabled:cursor-not-allowed;
+    /* 统一焦点环：键盘用户可见，与 .input 同一规格 */
+    @apply focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40;
+    @apply bg-accent text-on-accent hover:bg-accent-hover;
   }
   .btn-ghost {
-    @apply btn bg-chip text-muted hover:bg-hover hover:text-content border border-line;
+    @apply inline-flex items-center justify-center gap-1.5 rounded-md px-3 py-1.5 text-sm transition-colors disabled:opacity-40 disabled:cursor-not-allowed;
+    /* 统一焦点环：键盘用户可见，与 .input 同一规格 */
+    @apply focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40;
+    @apply bg-chip text-muted hover:bg-hover hover:text-content border border-line;
   }
   .input {
     @apply bg-chip border border-line rounded-md px-3 py-2 text-sm text-content placeholder:text-faint;
@@ -103,9 +115,12 @@ body {
   .tag {
     @apply inline-flex items-center text-xs px-1.5 py-0.5 rounded-full;
   }
-  /* 小尺寸按钮：定义在 .btn-* 之后，确保尺寸覆盖生效（与 .btn-primary / .btn-ghost 组合使用） */
+  /* 小尺寸按钮：定义在 .btn-* 之后，确保尺寸覆盖生效（与 .btn-primary / .btn-ghost 组合使用）
+     v4 迁移：不再 @apply .btn（自定义组件类），直接给出小尺寸内边距与字号 */
   .btn-sm {
-    @apply btn px-2.5 py-1 text-xs;
+    @apply inline-flex items-center justify-center gap-1.5 rounded-md px-2.5 py-1 text-xs transition-colors disabled:opacity-40 disabled:cursor-not-allowed;
+    /* 统一焦点环：键盘用户可见，与 .input 同一规格 */
+    @apply focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40;
   }
   /* 胶囊控件（筛选、分类标签）：统一内边距与圆角 */
   .chip {

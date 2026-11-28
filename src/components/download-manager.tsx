@@ -57,19 +57,30 @@ interface RunningHandle {
 export function DownloadManager({ isOpen, onClose }: { isOpen: boolean; onClose: () => void }) {
   const { toast } = useToast();
   const [tasks, setTasks] = useState<DownloadTaskEntry[]>([]);
-  const [capability, setCapability] = useState<'fs-access' | 'memory'>('memory');
-  const [chunkCache, setChunkCache] = useState(true);
+  // 保存能力与断点缓存属浏览器环境事实（会话内不变）：
+  // 用惰性 useState 一次判定即可，渲染期派生可保持响应性（函数内自带 SSR 守卫）
+  const [capability] = useState<'fs-access' | 'memory'>(() => detectSavingCapability());
+  const [chunkCache] = useState(() => supportsChunkCache());
   const [proxy, setProxy] = useState(false);
   const running = useRef(new Map<string, RunningHandle>());
   /**
    * 内存聚合任务完成后的保存目标（taskId → target）。只在本组件生命周期内有效：
    * 页面刷新后 Blob 随之丢失，此时「保存到设备」降级为「重新下载」。
+   * 用 state 而非 ref：渲染期要按「Blob 是否仍在」决定「保存到设备」按钮，需响应更新。
    */
-  const savedTargets = useRef(new Map<string, SaveTarget>());
+  const [savedTargets, setSavedTargets] = useState<Map<string, SaveTarget>>(() => new Map());
+  /** 手势内预选的保存目标（taskId → target），交给随后调度启动的任务消费 */
+  const pendingSaveTargetRef = useRef<{ id: string; target: SaveTarget } | null>(null);
+  /** 打破 startTask ↔ scheduleNext 的相互引用：完成回调经 ref 调最新调度器 */
+  const scheduleNextRef = useRef<() => void>(() => {});
 
   const refresh = useCallback(() => {
     void db.downloads.orderBy('createdAt').reverse().toArray().then(setTasks);
   }, []);
+
+  // 进行中任务数：渲染期从 tasks 派生（running Map 是非响应式的实现细节，
+  // 渲染读它不会随任务启停更新）
+  const activeDownloadCount = tasks.filter((t) => t.status === 'downloading').length;
 
   const updateEntry = useCallback(async (id: string, patch: Partial<DownloadTaskEntry>) => {
     await db.downloads.update(id, { ...patch, updatedAt: Date.now() });
@@ -79,6 +90,7 @@ export function DownloadManager({ isOpen, onClose }: { isOpen: boolean; onClose:
   // 下载设置在挂载时读取：抽屉关闭时 header / 播放页也会派发入队事件，
   // 若只在打开抽屉时才读，关闭状态下加入的任务会漏掉用户的中转偏好
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- 挂载后从 localStorage 回读中转设置：SSR 先渲染默认值避免 hydration 不匹配，localStorage 又不能在渲染期读取；一次性同步、无级联风险
     setProxy(loadDownloadSettings().proxy);
   }, []);
 
@@ -93,7 +105,7 @@ export function DownloadManager({ isOpen, onClose }: { isOpen: boolean; onClose:
 
       // hasTarget=false（刷新恢复/排队恢复）时目标已在手势内由「继续」按钮选好。
       // 先取出来：完成状态要按目标类型区分「已落盘」与「仅发起下载」（#977）。
-      const preset = (globalThis as unknown as { __dlSaveTarget?: { id: string; target: SaveTarget } }).__dlSaveTarget;
+      const preset = pendingSaveTargetRef.current;
       const target: SaveTarget = preset?.id === entry.id
         ? preset.target
         : {
@@ -146,7 +158,8 @@ export function DownloadManager({ isOpen, onClose }: { isOpen: boolean; onClose:
         .then(async () => {
           // 内存聚合的产物留在内存里（不定时 revoke），用户发现浏览器没保存时
           // 可以再点一次「保存到设备」；fs 直写没有可重放的对象。
-          if (!savedToDisk && target.savedUrl()) savedTargets.current.set(entry.id, target);
+          if (!savedToDisk && target.savedUrl())
+          setSavedTargets((prev) => new Map(prev).set(entry.id, target));
           await updateEntry(entry.id, { status: 'completed', savedToDisk });
           void clearDownloadChunks(entry.id);
           toast(
@@ -163,11 +176,9 @@ export function DownloadManager({ isOpen, onClose }: { isOpen: boolean; onClose:
         })
         .finally(() => {
           running.current.delete(entry.id);
-          scheduleNext();
+          scheduleNextRef.current();
         });
     },
-    // scheduleNext 刻意不进依赖：它与 startTask 相互引用，进依赖会让回调每帧重建
-    // eslint-disable-next-line react-hooks/exhaustive-deps
     [toast, updateEntry, proxy]
   );
 
@@ -183,11 +194,17 @@ export function DownloadManager({ isOpen, onClose }: { isOpen: boolean; onClose:
         // 队列恢复的任务没有保存目标：以内存目标启动（分片已在本地，写出快）
         void startTask(
           { ...entry, format: entry.format },
-          (globalThis as { __dlSaveTarget?: { id: string } }).__dlSaveTarget?.id === entry.id
+          pendingSaveTargetRef.current?.id === entry.id
         );
       }
     })();
   }, [startTask]);
+
+  // startTask 的完成回调经 ref 调用最新调度器：两个 useCallback 相互引用，
+  // 直接互进依赖既会每帧重建、也让编译器无法保持手动 memoization
+  useEffect(() => {
+    scheduleNextRef.current = scheduleNext;
+  }, [scheduleNext]);
 
   // —— 事件：新增任务（用户手势内触发，可安全弹文件选择器） ——
   // 监听器必须常驻：播放页「下载本集」在抽屉关闭时也会派发事件，
@@ -220,10 +237,7 @@ export function DownloadManager({ isOpen, onClose }: { isOpen: boolean; onClose:
         // 用户手势内预选保存目标（FS Access 弹窗必须在手势内）
         try {
           const target = await pickSaveTarget(`${detail.title}.${format.toLowerCase()}`);
-          (globalThis as unknown as { __dlSaveTarget?: { id: string; target: import('@/lib/download-saver').SaveTarget } }).__dlSaveTarget = {
-            id,
-            target,
-          };
+          pendingSaveTargetRef.current = { id, target };
         } catch (err) {
           if (err instanceof Error && err.message.includes('取消')) {
             toast('已取消下载', 'info');
@@ -243,12 +257,11 @@ export function DownloadManager({ isOpen, onClose }: { isOpen: boolean; onClose:
     };
   }, [refresh, scheduleNext, toast]);
 
-  // 抽屉打开时：刷新保存能力与任务列表，并启动排队中的任务
+  // 抽屉打开时：重读中转设置（多标签页下另一处改了开关也能同步过来），并启动排队中的任务。
+  // 保存能力/断点缓存已改为惰性 useState 派生（环境事实，会话内不变）
   useEffect(() => {
     if (!isOpen) return;
-    setCapability(detectSavingCapability());
-    setChunkCache(supportsChunkCache());
-    // 顺带重读下载设置：多标签页下另一处改了开关也能同步过来
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- 打开抽屉时从 localStorage 回读中转设置（跨标签页同步）：localStorage 不能在渲染期读取，一次性同步、无级联风险
     setProxy(loadDownloadSettings().proxy);
     refresh();
     scheduleNext();
@@ -274,10 +287,7 @@ export function DownloadManager({ isOpen, onClose }: { isOpen: boolean; onClose:
       // 恢复：需要用户手势内重选保存目标（浏览器限制）
       try {
         const target = await pickSaveTarget(`${entry.title}.${entry.format.toLowerCase()}`);
-        (globalThis as unknown as { __dlSaveTarget?: { id: string; target: import('@/lib/download-saver').SaveTarget } }).__dlSaveTarget = {
-          id: entry.id,
-          target,
-        };
+        pendingSaveTargetRef.current = { id: entry.id, target };
         if (running.current.has(entry.id)) return;
         await updateEntry(entry.id, { status: 'waiting' });
         scheduleNext();
@@ -295,7 +305,7 @@ export function DownloadManager({ isOpen, onClose }: { isOpen: boolean; onClose:
    * 但代价从「重下整集」降为「再点一次」。
    */
   const onResave = (entry: DownloadTaskEntry) => {
-    const target = savedTargets.current.get(entry.id);
+    const target = savedTargets.get(entry.id);
     const url = target?.savedUrl();
     if (!target || !url) {
       toast('暂存数据已失效，请重新下载', 'error');
@@ -309,11 +319,12 @@ export function DownloadManager({ isOpen, onClose }: { isOpen: boolean; onClose:
   const onRedownload = async (entry: DownloadTaskEntry) => {
     try {
       const target = await pickSaveTarget(`${entry.title}.${entry.format.toLowerCase()}`);
-      (globalThis as unknown as { __dlSaveTarget?: { id: string; target: SaveTarget } }).__dlSaveTarget = {
-        id: entry.id,
-        target,
-      };
-      savedTargets.current.delete(entry.id);
+      pendingSaveTargetRef.current = { id: entry.id, target };
+      setSavedTargets((prev) => {
+        const next = new Map(prev);
+        next.delete(entry.id);
+        return next;
+      });
       await updateEntry(entry.id, { status: 'waiting', finished: 0 });
       scheduleNext();
       toast(`《${entry.title}》已重新加入下载队列`, 'success');
@@ -326,10 +337,14 @@ export function DownloadManager({ isOpen, onClose }: { isOpen: boolean; onClose:
     running.current.get(entry.id)?.abort.abort();
     running.current.delete(entry.id);
     // 记录删掉就没有地方再触发保存了，内存产物随之释放，避免整集字节悬在页面里
-    const pending = savedTargets.current.get(entry.id);
+    const pending = savedTargets.get(entry.id);
     if (pending) {
       releaseSavedBlob(pending);
-      savedTargets.current.delete(entry.id);
+      setSavedTargets((prev) => {
+        const next = new Map(prev);
+        next.delete(entry.id);
+        return next;
+      });
     }
     await clearDownloadChunks(entry.id);
     await db.downloads.delete(entry.id);
@@ -377,7 +392,7 @@ export function DownloadManager({ isOpen, onClose }: { isOpen: boolean; onClose:
           保存能力：{capability === 'fs-access' ? '磁盘直写（边下边存）' : '内存聚合（完成后浏览器下载）'}
           {capability === 'memory' && '，浏览器不回报是否已保存'}
           {chunkCache ? ' · 支持断点续传' : ' · 当前环境无断点缓存（需 HTTPS 访问）'} ·
-          同时进行 {Math.min(running.current.size, MAX_CONCURRENT_DOWNLOADS)}/{MAX_CONCURRENT_DOWNLOADS} 个任务
+          同时进行 {Math.min(activeDownloadCount, MAX_CONCURRENT_DOWNLOADS)}/{MAX_CONCURRENT_DOWNLOADS} 个任务
         </p>
         {tasks.length === 0 && (
           <div className="py-10 text-center text-sm text-faint">
@@ -413,7 +428,7 @@ export function DownloadManager({ isOpen, onClose }: { isOpen: boolean; onClose:
                     继续
                   </button>
                 )}
-                {t.status === 'completed' && t.savedToDisk === false && savedTargets.current.has(t.id) && (
+                {t.status === 'completed' && t.savedToDisk === false && savedTargets.has(t.id) && (
                   <button
                     type="button"
                     className="px-2 py-1 rounded bg-chip hover:bg-hover text-xs text-content transition-colors"
@@ -422,7 +437,7 @@ export function DownloadManager({ isOpen, onClose }: { isOpen: boolean; onClose:
                     保存到设备
                   </button>
                 )}
-                {t.status === 'completed' && t.savedToDisk === false && !savedTargets.current.has(t.id) && (
+                {t.status === 'completed' && t.savedToDisk === false && !savedTargets.has(t.id) && (
                   <button
                     type="button"
                     className="px-2 py-1 rounded bg-chip hover:bg-hover text-xs text-content transition-colors"
@@ -443,7 +458,7 @@ export function DownloadManager({ isOpen, onClose }: { isOpen: boolean; onClose:
             </div>
             {t.status === 'completed' && t.savedToDisk === false && (
               <p className="text-xs text-faint">
-                {savedTargets.current.has(t.id)
+                {savedTargets.has(t.id)
                   ? '内存聚合无法确认浏览器是否真的保存：请到浏览器下载列表核对，没保存成功就再点「保存到设备」。'
                   : '暂存内容已随页面刷新丢失，需要整集重新下载。'}
               </p>

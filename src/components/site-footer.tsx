@@ -24,14 +24,12 @@ function compareVersions(a: string, b: string): number {
 function useUpstreamUpdate(current: string | null): UpstreamUpdate | null {
   const [state, setState] = useState<UpstreamUpdate | null>({ status: 'checking' });
   useEffect(() => {
-    if (!current || current === 'dev') {
-      setState(null);
-      return;
-    }
+    if (!current || current === 'dev') return;
     // 按当前版本隔离缓存到 sessionStorage：一次会话最多请求一次 GitHub API
     const cacheKey = `upstream-latest-tag:${current}`;
     const cached = sessionStorage.getItem(cacheKey);
     if (cached) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- sessionStorage 不能在渲染期读取（SSR/纯度），缓存命中时须在 effect 中同步回填；一次性、无级联风险
       setState(
         compareVersions(cached, current) > 0
           ? { status: 'newer', latest: cached }
@@ -64,6 +62,8 @@ function useUpstreamUpdate(current: string | null): UpstreamUpdate | null {
       alive = false;
     };
   }, [current]);
+  // 本地 dev 构建（或版本未知）无需检测：直接派生为 null，不经 effect setState
+  if (!current || current === 'dev') return null;
   return state;
 }
 
@@ -79,7 +79,7 @@ function UpdateTip({ update }: { update: UpstreamUpdate | null }) {
           : '正在检测更新…';
   if (!tip) return null;
   return (
-    <span className="pointer-events-none absolute bottom-full left-1/2 z-10 mb-1.5 hidden -translate-x-1/2 whitespace-nowrap rounded-md border border-line bg-chip px-2 py-1 text-faint shadow-sm group-hover:block">
+    <span className="pointer-events-none absolute bottom-full left-1/2 z-10 mb-1.5 hidden -translate-x-1/2 whitespace-nowrap rounded-md border border-line bg-chip px-2 py-1 text-faint shadow-xs group-hover:block">
       {tip}
     </span>
   );

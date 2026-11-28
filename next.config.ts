@@ -22,6 +22,9 @@ const nextConfig: NextConfig = {
   env: { APP_VERSION: readAppVersion() },
   // 采集站/豆瓣等上游地址在运行时由用户配置，构建期无法枚举，关闭图片优化改用 <img>
   images: { unoptimized: true },
+  // 工作区根固定为本项目：上层目录存在无关的 package-lock.json 时，
+  // Turbopack 会误判 workspace root（根必须落在 git 仓库内）并打印警告
+  turbopack: { root: __dirname },
 };
 
 export default nextConfig;
