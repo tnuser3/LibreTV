@@ -108,7 +108,7 @@ export function Switch({
     >
       <span
         className={cn(
-          'absolute left-[2px] top-[2px] h-[18px] w-[18px] rounded-full bg-white shadow-sm transition-transform duration-200 ease-out',
+          'absolute left-[2px] top-[2px] h-[18px] w-[18px] rounded-full bg-white shadow-xs transition-transform duration-200 ease-out',
           checked ? 'translate-x-[18px]' : 'translate-x-0'
         )}
       />
@@ -240,9 +240,11 @@ export function HealthBadge({ sourceKey }: { sourceKey: string }) {
   if (!entry) return null;
 
   const permanent = entry.permanent === true;
+  // eslint-disable-next-line react-hooks/purity -- 渲染期墙钟快照：停用与否取决于当前时刻与到期时间，徽章随交互/数据变化重渲染时刷新即可；为此引入常驻 ticker 会让每个徽章都挂定时器，得不偿失
   const disabled = permanent || (!!entry.disabledUntil && entry.disabledUntil > Date.now());
   if (disabled) {
     // 长期停用（阶梯用尽）没有到期时间，展示为红色并提示需手动恢复
+    // eslint-disable-next-line react-hooks/purity -- 同上：剩余自动恢复时间的墙钟快照
     const remainText = formatDisableTtl((entry.disabledUntil ?? 0) - Date.now());
     return (
       <span className="flex items-center gap-1 shrink-0">

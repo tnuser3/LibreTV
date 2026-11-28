@@ -581,7 +581,12 @@ const ChannelRow = memo(function ChannelRow({
 }) {
   const [logoFailed, setLogoFailed] = useState(false);
   // 虚拟列表会复用行实例：换台（logo 变化）时重置失败态，避免下一个频道误显首字母
-  useEffect(() => setLogoFailed(false), [logo]);
+  // （渲染期对比上次值，避免 effect 内同步 setState 的级联渲染）
+  const [prevLogo, setPrevLogo] = useState(logo);
+  if (prevLogo !== logo) {
+    setPrevLogo(logo);
+    setLogoFailed(false);
+  }
   // H.265/HEVC：国内 IPTV 常见，测活通过但 Chromium 内核通常无法软解
   const isHevc = Boolean(probe?.codec && /hvc1|hev1|hevc/i.test(probe.codec));
   // 源限速：分片可达但吞吐不足，绿点却播不了的主因

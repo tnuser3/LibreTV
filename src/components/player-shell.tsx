@@ -149,7 +149,10 @@ export function PlayerShell({
   const [showPoster, setShowPoster] = useState(true);
   const hintTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  // 始终持有最新 props/回调，避免重建播放器
+  // 始终持有最新 props/回调，避免重建播放器。
+  // ref 只在提交后的 effect 中写（渲染期写 ref 会被 react-hooks/refs 拦下）；
+  // 不带依赖数组 = 每次提交后都同步，且本 effect 声明在播放器创建 effect 之前，
+  // 创建流程与各回调读到的已是最新值
   const propsRef = useRef({
     url, title, adFilter, autoplayNext, skipMark, autoSkipSegments, volumeBoost, miniProgressBar,
     pendingStart, onPendingStart, onPlayerApi, onRecordSegment,
@@ -157,13 +160,15 @@ export function PlayerShell({
     getRestorePosition, onTimeUpdate, onEnded, onPause, onQuality, onRequestSwitchSource,
     onPrevEpisode, onNextEpisode, hasPrevEpisode, hasNextEpisode,
   });
-  propsRef.current = {
-    url, title, adFilter, autoplayNext, skipMark, autoSkipSegments, volumeBoost, miniProgressBar,
-    pendingStart, onPendingStart, onPlayerApi, onRecordSegment,
-    episodeKey, nextUrl, nextEpisodeKey,
-    getRestorePosition, onTimeUpdate, onEnded, onPause, onQuality, onRequestSwitchSource,
-    onPrevEpisode, onNextEpisode, hasPrevEpisode, hasNextEpisode,
-  };
+  useEffect(() => {
+    propsRef.current = {
+      url, title, adFilter, autoplayNext, skipMark, autoSkipSegments, volumeBoost, miniProgressBar,
+      pendingStart, onPendingStart, onPlayerApi, onRecordSegment,
+      episodeKey, nextUrl, nextEpisodeKey,
+      getRestorePosition, onTimeUpdate, onEnded, onPause, onQuality, onRequestSwitchSource,
+      onPrevEpisode, onNextEpisode, hasPrevEpisode, hasNextEpisode,
+    };
+  });
 
   /** 上报实测画质：多次上报取大值由调用方决定，这里只管把拿到的高度传出去 */
   const reportQuality = (height: number) => {

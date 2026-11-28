@@ -87,6 +87,7 @@ export function Drawer({
     if (open) {
       // 非模态不抢焦点，焦点留在原处（播放页要保留播放器的快捷键控制）
       if (modal) restoreFocusRef.current = document.activeElement as HTMLElement | null;
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- 进出场过渡状态机：挂载/进入态必须跟随 open 的时序切换（进入态要等双 rAF、退出要等过渡结束再卸载），CSS 过渡编排无法在渲染期表达；每次 open 翻转只触发一次，无级联风险
       setMounted(true);
       const raf = requestAnimationFrame(() => requestAnimationFrame(() => setEntered(true)));
       return () => cancelAnimationFrame(raf);

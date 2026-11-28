@@ -1,6 +1,6 @@
 'use client';
 
-import { Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, useMemo, useRef, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
 import { Header } from '@/components/header';
@@ -50,11 +50,15 @@ function HomeContent() {
   /** 流式搜索中已结算的源（data 就绪前用于增量渲染） */
   const [streamedOutcomes, setStreamedOutcomes] = useState<SourceSearchOutcome[]>([]);
   const inputRef = useRef<HTMLInputElement>(null);
+  const searchHistoryContainerRef = useRef<HTMLDivElement>(null);
 
-  // URL 驱动搜索：?s= 变化时回填输入框
-  useEffect(() => {
+  // URL 驱动搜索：?s= 变化时回填输入框（渲染期对比上次值，React 推荐的
+  // props 变化调整模式，避免 effect 内同步 setState 的级联渲染）
+  const [prevUrlQuery, setPrevUrlQuery] = useState(urlQuery);
+  if (prevUrlQuery !== urlQuery) {
+    setPrevUrlQuery(urlQuery);
     if (urlQuery) setInput(urlQuery);
-  }, [urlQuery]);
+  }
 
   // 源名回显：失败/停用提示里显示友好名称而非裸 key
   const sourceName = (key: string) =>
@@ -117,7 +121,7 @@ function HomeContent() {
   });
 
   // 最近搜索改为搜索框下拉（聚焦展开、按输入过滤），不再常驻首屏
-  const searchHistory = useSearchHistory(input);
+  const searchHistory = useSearchHistory(input, searchHistoryContainerRef);
 
   const runSearch = (q: string) => {
     const query = q.trim().slice(0, 100);
@@ -158,10 +162,15 @@ function HomeContent() {
   // 跨源同名聚合：同名影片合并为一张卡片，展开后可选择具体来源
   const groups = useMemo(() => aggregateResults(list), [list]);
 
-  // 分批渲染：新一次搜索（groups 变化）时重置回首批
+  // 分批渲染：新一次搜索（groups 变化）时重置回首批（渲染期对比上次值，
+  // 避免 effect 内同步 setState 的级联渲染）
   const [visibleCount, setVisibleCount] = useState(RESULT_PAGE_SIZE);
   const visibleGroups = useMemo(() => groups.slice(0, visibleCount), [groups, visibleCount]);
-  useEffect(() => setVisibleCount(RESULT_PAGE_SIZE), [groups]);
+  const [prevGroups, setPrevGroups] = useState(groups);
+  if (prevGroups !== groups) {
+    setPrevGroups(groups);
+    setVisibleCount(RESULT_PAGE_SIZE);
+  }
 
   return (
     <div className="min-h-screen flex flex-col">
@@ -189,7 +198,7 @@ function HomeContent() {
           )}
           {urlQuery && <h1 className="sr-only">LibreTV 视频搜索</h1>}
           {/* 定位容器比胶囊宽一圈：浮层按它的宽度对齐，接缝处不会与胶囊边框错位 1px */}
-          <div ref={searchHistory.containerRef} className="relative w-full max-w-2xl">
+          <div ref={searchHistoryContainerRef} className="relative w-full max-w-2xl">
             <form
               className="w-full"
               onSubmit={(e) => {

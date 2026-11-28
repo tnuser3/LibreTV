@@ -398,7 +398,13 @@ export function DoubanCard({ item, onClick }: { item: { title: string; cover: st
   const imageProxyMode = useAppStore((s) => s.imageProxyMode);
   const customImageProxy = useAppStore((s) => s.customImageProxy);
   const [imgFailed, setImgFailed] = useState(false);
-  useEffect(() => setImgFailed(false), [item.cover]);
+  // 封面变化时重置失败态：渲染期对比上次值（React 推荐的 props 变化调整模式），
+  // 避免 effect 内同步 setState 的级联渲染
+  const [prevCover, setPrevCover] = useState(item.cover);
+  if (prevCover !== item.cover) {
+    setPrevCover(item.cover);
+    setImgFailed(false);
+  }
 
   return (
     <div

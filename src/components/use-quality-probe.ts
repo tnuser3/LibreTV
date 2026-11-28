@@ -91,7 +91,10 @@ export function useQualityProbe(sources?: SourceConfig[]) {
    * （每次 setQualities 都是新对象）。用 ref 读当前值，让 probe 保持稳定。
    */
   const qualitiesRef = useRef<Record<string, QualityEntry>>({});
-  qualitiesRef.current = qualities;
+  // ref 只在提交后的 effect 中写（渲染期写 ref 会被 react-hooks/refs 拦下）
+  useEffect(() => {
+    qualitiesRef.current = qualities;
+  });
   /** 已经自动重试过的键：超时只补一次，避免「超时→重试→超时」循环打源站 */
   const retriedRef = useRef<Set<string>>(new Set());
   /** 让延迟重试能拿到最新的 probe（probe 依赖 resolveItem，闭包会过期） */
@@ -271,7 +274,10 @@ export function useQualityProbe(sources?: SourceConfig[]) {
     [mark, resolveItem, scheduleTimeoutRetry]
   );
   // 延迟重试走的入口：scheduleTimeoutRetry 的定时器里不能直接用 probe（会捕获旧闭包）
-  probeRef.current = probe;
+  // （ref 只在提交后的 effect 中写，见下）
+  useEffect(() => {
+    probeRef.current = probe;
+  });
 
   /**
    * 经全局队列探测（单源卡片进入视口）。

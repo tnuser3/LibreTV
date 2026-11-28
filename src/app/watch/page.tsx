@@ -148,7 +148,16 @@ function WatchContent() {
   // 中段两步态的起点：页面层持有，面板按钮与 Shift+S/E 共用同一份状态
   const [pendingStart, setPendingStart] = useState<number | null>(null);
   // 换集清空中段两步态：起点属于上一集，不能和新集的位置拼成区间
-  useEffect(() => setPendingStart(null), [sourceKey, vodId, currentIndex]);
+  // （渲染期对比上次值，React 推荐的 props 变化调整模式，避免 effect 内同步 setState）
+  const [prevEpisodeKey, setPrevEpisodeKey] = useState({ sourceKey, vodId, currentIndex });
+  if (
+    prevEpisodeKey.sourceKey !== sourceKey ||
+    prevEpisodeKey.vodId !== vodId ||
+    prevEpisodeKey.currentIndex !== currentIndex
+  ) {
+    setPrevEpisodeKey({ sourceKey, vodId, currentIndex });
+    setPendingStart(null);
+  }
 
   const goEpisode = useCallback(
     (index: number) => {

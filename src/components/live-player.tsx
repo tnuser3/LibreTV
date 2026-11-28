@@ -74,13 +74,20 @@ export function LivePlayer({ url, title, onPrevChannel, onNextChannel, volumeBoo
   /** 音量放大句柄（换台销毁播放器时释放）；用 ref 才能在设置变化时被另一个 effect 操作 */
   const volumeBoostRef = useRef<VolumeBoostHandle | null>(null);
   // 创建实例的 effect 不依赖 volumeBoost（换台才重建），起播回调靠这个 ref 读最新设置
+  // （ref 只在提交后的 effect 中写：渲染期写 ref 会被 react-hooks/refs 拦下）
   const volumeBoostSettingRef = useRef(volumeBoost);
-  volumeBoostSettingRef.current = volumeBoost;
+  useEffect(() => {
+    volumeBoostSettingRef.current = volumeBoost;
+  }, [volumeBoost]);
 
-  // url 变化即换台：显示频道名 2.5s
+  // url 变化即换台：显示频道名 2.5s（渲染期对比上次值触发显示；定时归零仍在 effect）
+  const [prevOsd, setPrevOsd] = useState<{ url: string; title: string } | null>(null);
+  if (prevOsd?.url !== url || prevOsd?.title !== title) {
+    setPrevOsd({ url, title });
+    if (url) setOsdTitle(title);
+  }
   useEffect(() => {
     if (!url) return;
-    setOsdTitle(title);
     if (osdTimerRef.current) clearTimeout(osdTimerRef.current);
     osdTimerRef.current = setTimeout(() => setOsdTitle(''), 2500);
     return () => {

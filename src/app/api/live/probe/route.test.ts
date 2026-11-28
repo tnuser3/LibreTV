@@ -7,6 +7,38 @@ import { SESSION_COOKIE, signSession } from '@/lib/auth';
  * 上游一律用 mock fetch，不产生真实网络请求。
  */
 
+/**
+ * SSRF 预检（checkUpstreamAllowed → isBlockedByDNS）会对上游域名做真实 DNS 解析，
+ * 在部分环境（如 Windows 解析器对不存在域名重试）单次 lookup 可能耗时数秒甚至更久，
+ * 把用例拖过 vitest 的 testTimeout。这里按 live-private-ssrf.test.ts 同一口径把
+ * node:dns / node:dns/promises mock 掉：
+ * - promises 侧 lookup 直接 ENOTFOUND —— 现有语义「解析失败不阻断」，预检放行，
+ *   由本文件 stub 的全局 fetch 决定探测结果；
+ * - callback 侧 lookup 仅在连接层 safeLookup 使用，而受保护作用域内请求走的是
+ *   stub 的全局 fetch（不会触达 undici Agent），这里保持快速失败即可。
+ */
+type LookupCallback = (
+  err: NodeJS.ErrnoException | null,
+  address?: unknown,
+  family?: number
+) => void;
+
+vi.mock('node:dns', async (importOriginal) => {
+  const actual = await importOriginal<Record<string, unknown>>();
+  const lookup = ((_hostname: string, options: unknown, callback?: LookupCallback) => {
+    const cb = (typeof options === 'function' ? options : callback) as LookupCallback;
+    cb(Object.assign(new Error('getaddrinfo ENOTFOUND (test mock)'), { code: 'ENOTFOUND' }), '');
+  }) as unknown as typeof import('node:dns').lookup;
+  return { ...actual, lookup, default: { ...(actual.default as object), lookup } };
+});
+
+vi.mock('node:dns/promises', async (importOriginal) => {
+  const actual = await importOriginal<Record<string, unknown>>();
+  const lookup = () =>
+    Promise.reject(Object.assign(new Error('getaddrinfo ENOTFOUND (test mock)'), { code: 'ENOTFOUND' }));
+  return { ...actual, lookup, default: { ...(actual.default as object), lookup } };
+});
+
 const MASTER = [
   '#EXTM3U',
   '#EXT-X-STREAM-INF:BANDWIDTH=800000,CODECS="hvc1.1.6.L93.B0,mp4a.40.2"',

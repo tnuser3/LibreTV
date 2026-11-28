@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useAppStore } from '@/lib/store';
 import { useToast } from './toast';
 import { api } from '@/lib/client-api';
@@ -308,13 +308,19 @@ function LiveSourceForm({
   const [epg, setEpg] = useState('');
   const { toast } = useToast();
 
-  useEffect(() => {
+  // 打开（或 initial 变化）时用 initial 回填表单（渲染期对比上次值，
+  // 避免 effect 内同步 setState 的级联渲染）
+  const [prevVisible, setPrevVisible] = useState(false);
+  const [prevInitial, setPrevInitial] = useState(initial);
+  if (prevVisible !== visible || prevInitial !== initial) {
+    setPrevVisible(visible);
+    setPrevInitial(initial);
     if (visible) {
       setUrl(initial?.url ?? '');
       setName(initial?.name ?? '');
       setEpg(initial?.epg ?? '');
     }
-  }, [visible, initial]);
+  }
 
   if (!visible) return null;
 

@@ -42,6 +42,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     const stored = (localStorage.getItem(STORAGE_KEY) as ThemeChoice | null) || 'dark';
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- 挂载后从 localStorage 回读主题选择：SSR 先渲染默认值避免 hydration 不匹配，localStorage 又不能在渲染期读取；一次性同步、无级联风险
     setThemeState(stored);
     setResolved(apply(stored));
 

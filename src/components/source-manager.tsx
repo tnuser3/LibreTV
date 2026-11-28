@@ -90,6 +90,7 @@ export function SourceManagerDrawer({ open, onClose }: { open: boolean; onClose:
       // 旧版把「数据源订阅」放在「数据」下，现已迁至「源管理」：自动重定向到新位置
       const migratedSubs = saved.secondary?.data === 'subs';
       const targetPrimary = migratedSubs && saved.primary === 'data' ? 'sources' : saved.primary;
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- 挂载后回读上次面板位置（localStorage）：刻意在 effect 中同步以避免 SSR/hydration 不一致（见上方注释）；一次性回填，无级联风险
       if (targetPrimary && SECONDARY_TABS[targetPrimary]) setPrimary(targetPrimary);
       setSecondary((prev) => {
         const next = { ...prev };
@@ -195,7 +196,7 @@ function TabRow<T extends string>({
               variant === 'primary'
                 ? cn(
                     'px-2 py-1.5 text-xs',
-                    active ? 'bg-surface-raised text-accent font-medium shadow-sm' : 'text-muted hover:text-content'
+                    active ? 'bg-surface-raised text-accent font-medium shadow-xs' : 'text-muted hover:text-content'
                   )
                 : cn(
                     'px-2.5 py-1 text-xs',
@@ -727,8 +728,12 @@ function CustomProxyInput() {
   const updateSettings = useAppStore((s) => s.updateSettings);
   const [draft, setDraft] = useState(value);
 
-  // 外部值变化（如导入配置）时同步回显
-  useEffect(() => setDraft(value), [value]);
+  // 外部值变化（如导入配置）时同步回显（渲染期对比上次值，避免 effect 内同步 setState）
+  const [prevValue, setPrevValue] = useState(value);
+  if (prevValue !== value) {
+    setPrevValue(value);
+    setDraft(value);
+  }
 
   useEffect(() => {
     if (draft === value) return;
@@ -1169,6 +1174,7 @@ function SourceSubscriptions() {
             );
             const nextAt =
               sub.refreshDays && sub.lastSync ? sub.lastSync + sub.refreshDays * 86_400_000 : undefined;
+            // eslint-disable-next-line react-hooks/purity -- 渲染期墙钟快照：展示「距下次自动刷新」的剩余时间，随面板重渲染（交互/数据变化）刷新即可；为此引入常驻 ticker 会给订阅列表挂定时器，得不偿失
             const remainingMs = nextAt ? nextAt - Date.now() : 0;
             return (
               <li
@@ -1436,14 +1442,20 @@ function SourceForm({
   const [isAdult, setIsAdult] = useState(initial?.isAdult ?? false);
   const { toast } = useToast();
 
-  useEffect(() => {
+  // 打开（或 initial 变化）时用 initial 回填表单（渲染期对比上次值，
+  // 避免 effect 内同步 setState 的级联渲染）
+  const [prevVisible, setPrevVisible] = useState(false);
+  const [prevInitial, setPrevInitial] = useState(initial);
+  if (prevVisible !== visible || prevInitial !== initial) {
+    setPrevVisible(visible);
+    setPrevInitial(initial);
     if (visible) {
       setName(initial?.name ?? '');
       setUrl(initial?.url ?? '');
       setDetail(initial?.detail ?? '');
       setIsAdult(initial?.isAdult ?? false);
     }
-  }, [visible, initial]);
+  }
 
   if (!visible) return null;
 

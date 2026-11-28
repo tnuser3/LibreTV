@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { useEffect, useMemo, useState, type KeyboardEvent, type RefObject } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { addSearchHistory, clearSearchHistory, db, removeSearchHistory, restoreSearchHistory } from '@/lib/db';
 import { cn } from '@/lib/utils';
@@ -13,13 +13,16 @@ const HISTORY_LIMIT = 10;
 /**
  * 「最近搜索」下拉的交互逻辑：聚焦展开、输入时按关键字过滤（浏览器地址栏式交互）。
  * 首页搜索框与顶栏搜索框共用本 hook 与下方 SearchHistoryDropdown，避免两处实现分叉。
+ *
+ * containerRef 由调用方创建并传入（挂到定位容器上，用于点击外部收起）：
+ * hook 的返回值因此不含 ref，调用方在渲染期读取返回对象的字段才不会
+ * 被 react-hooks/refs 判定为「渲染期访问 ref」。
  */
-export function useSearchHistory(input: string) {
+export function useSearchHistory(input: string, containerRef: RefObject<HTMLDivElement | null>) {
   const { toast } = useToast();
   const [open, setOpen] = useState(false);
   /** 键盘高亮项下标，-1 表示未选中 */
   const [activeIndex, setActiveIndex] = useState(-1);
-  const containerRef = useRef<HTMLDivElement>(null);
 
   const history = useQuery({
     queryKey: ['searchHistory'],
@@ -43,7 +46,7 @@ export function useSearchHistory(input: string) {
     };
     document.addEventListener('pointerdown', onPointerDown);
     return () => document.removeEventListener('pointerdown', onPointerDown);
-  }, [visible]);
+  }, [visible, containerRef]);
 
   const close = () => {
     setOpen(false);
@@ -107,7 +110,6 @@ export function useSearchHistory(input: string) {
     visible,
     matches,
     activeIndex,
-    containerRef,
     close,
     record,
     remove,

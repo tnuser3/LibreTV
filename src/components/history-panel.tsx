@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import Link from 'next/link';
 import { Drawer } from './drawer';
@@ -40,9 +40,12 @@ export function HistoryPanel({ open, onClose }: { open: boolean; onClose: () => 
   const [query, setQuery] = useState('');
 
   // 关闭后重置搜索词：下次打开回到完整列表，不残留上次的过滤状态
-  useEffect(() => {
+  // （渲染期对比上次值，避免 effect 内同步 setState 的级联渲染）
+  const [prevOpen, setPrevOpen] = useState(open);
+  if (prevOpen !== open) {
+    setPrevOpen(open);
     if (!open) setQuery('');
-  }, [open]);
+  }
 
   const keyword = query.trim().toLowerCase();
   const visible = useMemo(() => {
